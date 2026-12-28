@@ -42,6 +42,9 @@ jobs:
       - name: Ler pastas e montar o site
         run: node scripts/build.js
 
+      - name: Marcar a versão (para o navegador não usar arquivos antigos)
+        run: sed -i "s/?v=dev/?v=${GITHUB_SHA::7}/g" index.html
+
       - name: Remover arquivos que não vão para o site
         run: rm -rf node_modules .github scripts package.json package-lock.json
 
