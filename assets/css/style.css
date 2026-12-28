@@ -232,7 +232,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .aviso code { color: var(--tinta); }
 
 /* entrada suave de cada página */
-main > * { animation: surgir .45s ease both; }
+main > *:not(.revelar) { animation: surgir .45s ease both; }
 @keyframes surgir { from { opacity: 0; } to { opacity: 1; } }
 
 @media (prefers-reduced-motion: reduce) {
