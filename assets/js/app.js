@@ -42,11 +42,10 @@
     marca.textContent = s.marca;
     marca.setAttribute('aria-label', `${s.marca}: início`);
     menu.innerHTML = dados.categorias.map((c) =>
-      `<a href="#/${c.slug}" style="--cor:${c.cor}" data-rota="${c.slug}"><span class="amostra"></span>${esc(c.titulo)}</a>`
-    ).join('') + `<a href="#/contato" data-rota="contato">Contato</a>`;
-    const barras = dados.categorias.map((c) => `<i style="background:${c.cor}"></i>`).join('');
+      `<a href="#/${c.slug}" data-rota="${c.slug}">${esc(c.titulo.toLowerCase())}</a>`
+    ).join('') + `<a href="#/contato" data-rota="contato">contato</a>`;
     rodape.innerHTML = `
-      <span><span class="barras" aria-hidden="true">${barras}</span>${esc(s.nome)} © ${new Date().getFullYear()}</span>
+      <span>${esc(s.nome)}${s.cidade ? `, ${esc(s.cidade)}` : ''} © ${new Date().getFullYear()}</span>
       ${s.email ? `<a href="mailto:${esc(s.email)}">${esc(s.email)}</a>` : ''}`;
   }
 
@@ -57,41 +56,66 @@
     });
   }
 
-  /* ---------- home ---------- */
+  /* ---------- home: índice de todos os trabalhos ---------- */
+  function capaUrl(p, grande) {
+    const c = p.capa;
+    if (!c || c.tipo !== 'imagem') return null;
+    return grande ? (c.large || c.src) : (c.thumb || c.src);
+  }
+
   function paginaHome() {
     document.body.classList.add('na-home');
     document.title = `${dados.site.nome} — ${dados.site.descricao || 'Portfólio'}`;
-    const faixas = dados.categorias.map((c) => {
-      const p = c.preview;
-      let midia = '<span class="faixa-vazia"></span>';
-      if (p && p.tipo === 'video') {
-        midia = `<video class="faixa-midia" src="${esc(p.src)}${p.poster ? '' : '#t=0.1'}" ${p.poster ? `poster="${esc(p.poster)}"` : ''} muted loop playsinline preload="metadata"></video>`;
-      } else if (p) {
-        midia = `<img class="faixa-midia" src="${esc(p.src)}" alt="" decoding="async">`;
-      }
+    const todos = dados.categorias.flatMap((c) => c.projetos.map((p) => ({ c, p })))
+      .sort((a, b) => String(b.p.ano || '').localeCompare(String(a.p.ano || '')) || a.p.titulo.localeCompare(b.p.titulo, 'pt-BR'));
+    const linhas = todos.map(({ c, p }) => {
+      const mini = capaUrl(p, false);
       return `
-        <a class="faixa" href="#/${c.slug}" style="--cor:${c.cor}">
-          ${midia}
-          <span class="faixa-texto">
-            <h2 class="display">${esc(c.titulo)}</h2>
-            <p>${plural(c.projetos.length, 'projeto', 'projetos')}</p>
-          </span>
-        </a>`;
+        <li><a href="#/${c.slug}/${p.slug}" data-capa="${esc(capaUrl(p, true) || '')}">
+          ${mini ? `<img class="mini" src="${esc(mini)}" alt="" loading="lazy" decoding="async">` : '<span class="mini vazio"></span>'}
+          <span class="ano">${esc(p.ano || '')}</span>
+          <span class="nome">${esc(p.titulo)}</span>
+          <span class="cat">${esc(c.titulo.toLowerCase())}</span>
+        </a></li>`;
     }).join('');
-    main.innerHTML = `<h1 class="skip">${esc(dados.site.nome)}</h1><section class="faixas">${faixas}</section>`;
+    main.innerHTML = `
+      <div class="pagina">
+        <h1 class="oculto">${esc(dados.site.nome)}</h1>
+        ${dados.site.descricao ? `<p class="abertura largo">${esc(dados.site.descricao)}</p>` : ''}
+        <ul class="indice" aria-label="Todos os trabalhos">${linhas}</ul>
+      </div>
+      <img class="revelar" alt="" aria-hidden="true">`;
+    ligarRevelar();
+  }
 
-    // vídeos tocam ao passar o mouse; em celular tocam quando aparecem na tela
-    main.querySelectorAll('.faixa').forEach((f) => {
-      const v = f.querySelector('video');
-      if (!v || reduzMovimento) return;
-      if (temHover) {
-        f.addEventListener('mouseenter', () => v.play().catch(() => {}));
-        f.addEventListener('mouseleave', () => v.pause());
-        f.addEventListener('focus', () => v.play().catch(() => {}));
-        f.addEventListener('blur', () => v.pause());
-      } else {
-        new IntersectionObserver(([e]) => (e.isIntersecting ? v.play().catch(() => {}) : v.pause()), { threshold: .6 }).observe(f);
-      }
+  // a capa do projeto acompanha o mouse enquanto ele passa pelo índice
+  function ligarRevelar() {
+    const img = main.querySelector('.revelar');
+    if (!img || !temHover) return;
+    let x = 0, y = 0, cx = 0, cy = 0, rodando = false;
+    const mover = () => {
+      cx += (x - cx) * (reduzMovimento ? 1 : 0.18);
+      cy += (y - cy) * (reduzMovimento ? 1 : 0.18);
+      const w = img.offsetWidth, h = img.offsetHeight;
+      const left = Math.min(Math.max(cx + 64, 8), innerWidth - w - 8);
+      const top = Math.min(Math.max(cy - h / 2, 8), innerHeight - h - 8);
+      img.style.transform = `translate(${left}px, ${top}px)`;
+      if (Math.abs(x - cx) > .5 || Math.abs(y - cy) > .5) requestAnimationFrame(mover); else rodando = false;
+    };
+    main.querySelectorAll('.indice a').forEach((a) => {
+      const entrar = (e) => {
+        const capa = a.dataset.capa;
+        if (!capa) { img.classList.remove('ativo'); return; }
+        if (img.getAttribute('src') !== capa) img.src = capa;
+        img.classList.add('ativo');
+        if (e && e.clientX) { x = e.clientX; y = e.clientY; if (!cx) { cx = x; cy = y; } }
+      };
+      a.addEventListener('mouseenter', entrar);
+      a.addEventListener('mouseleave', () => img.classList.remove('ativo'));
+    });
+    main.addEventListener('mousemove', (e) => {
+      x = e.clientX; y = e.clientY;
+      if (!rodando) { rodando = true; requestAnimationFrame(mover); }
     });
   }
 
@@ -99,11 +123,11 @@
   function reelHtml(cat) {
     const r = cat.reel;
     if (!r) return '';
-    const etiqueta = `<span class="reel-etiqueta"><span class="amostra"></span>Reel ${esc(cat.titulo)}</span>`;
+    const etiqueta = '';
     if (r.tipo === 'video') {
       return `<section class="reel" aria-label="Reel">${etiqueta}
         <video src="${esc(r.src)}" ${r.poster ? `poster="${esc(r.poster)}"` : ''} ${reduzMovimento ? '' : 'autoplay'} muted loop playsinline preload="metadata"></video>
-        <button class="reel-som" type="button">Ativar som</button></section>`;
+        <button class="reel-som" type="button">ativar som</button></section>`;
     }
     if (r.tipo === 'iframe') {
       return `<section class="reel" aria-label="Reel">
@@ -113,7 +137,7 @@
     return `<section class="reel" aria-label="Reel">${etiqueta}
       <button class="reel-play" type="button" data-embed="${esc(embedUrl(r, true))}">
         ${poster ? `<img src="${esc(poster)}" alt="" onerror="if(this.src.includes('maxresdefault'))this.src=this.src.replace('maxresdefault','hqdefault')">` : ''}
-        <span class="botao">Assistir ao reel</span>
+        <span class="botao">assistir ao reel</span>
       </button></section>`;
   }
 
@@ -133,42 +157,53 @@
       const v = som.parentElement.querySelector('video');
       v.muted = !v.muted;
       if (!v.muted) { v.currentTime = 0; v.controls = true; v.play(); }
-      som.textContent = v.muted ? 'Ativar som' : 'Silenciar';
+      som.textContent = v.muted ? 'ativar som' : 'silenciar';
     });
   }
 
   /* ---------- categoria ---------- */
   function capaHtml(p) {
     const c = p.capa;
-    if (c && c.tipo === 'imagem') return imgTag(c, '(max-width: 760px) 100vw, 33vw', `onerror="if(this.src.includes('maxresdefault'))this.src=this.src.replace('maxresdefault','hqdefault')"`);
+    if (c && c.tipo === 'imagem') return imgTag(c, '(max-width: 520px) 100vw, (max-width: 900px) 50vw, 33vw', `onerror="if(this.src.includes('maxresdefault'))this.src=this.src.replace('maxresdefault','hqdefault')"`);
     if (c && c.tipo === 'video') return `<video src="${esc(c.src)}#t=0.5" muted playsinline preload="metadata"></video>`;
-    return `<span class="claquete"><span>${esc(p.titulo)}</span></span>`;
+    return `<span class="sem-capa">${esc(p.titulo)}</span>`;
   }
+
+  const lerTamanho = () => { try { return localStorage.getItem('grade') || 'm'; } catch (_) { return 'm'; } };
+  const salvarTamanho = (t) => { try { localStorage.setItem('grade', t); } catch (_) { /* sem armazenamento */ } };
 
   function paginaCategoria(cat) {
     document.title = `${cat.titulo} — ${dados.site.nome}`;
-    const proporcao = isFoto(cat) ? '3 / 2' : '16 / 9';
     const cartoes = cat.projetos.map((p) => `
       <li class="cartao">
         <a href="#/${cat.slug}/${p.slug}">
           <div class="quadro">${capaHtml(p)}</div>
           <div class="legenda"><h3>${esc(p.titulo)}</h3>${p.ano ? `<span class="ano">${esc(p.ano)}</span>` : ''}</div>
-          ${p.tipo ? `<p class="tipo">${esc(p.tipo)}</p>` : ''}
         </a>
       </li>`).join('');
+    const tam = lerTamanho();
+    const botoes = [['p', 'pequeno'], ['m', 'médio'], ['g', 'grande']].map(([v, nome]) =>
+      `<button type="button" data-t="${v}" aria-pressed="${v === tam}" aria-label="Miniaturas em tamanho ${nome}">${v}</button>`).join('');
 
     main.innerHTML = `
-      <div class="pagina" style="--cor:${cat.cor}; --proporcao:${proporcao}">
+      <div class="pagina">
         <header class="cat-cabeca">
-          <h1 class="display">${esc(cat.titulo)}<span class="amostra" aria-hidden="true"></span></h1>
-          <div class="intro">${cat.descricao}<p class="contagem">${plural(cat.projetos.length, 'projeto', 'projetos')}</p></div>
+          <h1 class="largo">${esc(cat.titulo.toLowerCase())}</h1>
+          <div class="intro">${cat.descricao}</div>
         </header>
         ${reelHtml(cat)}
-        ${cat.projetos.length
-          ? `<ul class="grade">${cartoes}</ul>`
+        ${cat.projetos.length ? `
+          <div class="barra-grade"><span>${plural(cat.projetos.length, 'projeto', 'projetos')}</span><span class="tamanhos" role="group" aria-label="Tamanho das miniaturas">${botoes}</span></div>
+          <ul class="grade" data-tamanho="${tam}">${cartoes}</ul>`
           : `<p class="vazio">Nenhum projeto aqui ainda. Crie uma pasta dentro de <code>conteudo/${esc(cat.slug)}/</code> com suas imagens ou vídeos e publique.</p>`}
       </div>`;
     ligarReel();
+    const grade = main.querySelector('.grade');
+    main.querySelectorAll('.tamanhos button').forEach((b) => b.addEventListener('click', () => {
+      grade.dataset.tamanho = b.dataset.t;
+      salvarTamanho(b.dataset.t);
+      main.querySelectorAll('.tamanhos button').forEach((o) => o.setAttribute('aria-pressed', String(o === b)));
+    }));
   }
 
   /* ---------- projeto ---------- */
@@ -190,10 +225,12 @@
 
     const horizontais = videos.filter((m) => !m.vertical).map(playerHtml).join('');
     const verticais = videos.filter((m) => m.vertical);
-    const galeria = imagens.length
-      ? `<div class="galeria${imagens.length === 1 ? ' uma' : ''}">${imagens.map((m, i) =>
-          `<button type="button" data-i="${i}" aria-label="Ampliar imagem ${i + 1}">${imgTag(m, imagens.length === 1 ? '100vw' : '(max-width: 760px) 100vw, 50vw')}</button>`).join('')}</div>`
-      : '';
+    const total = String(imagens.length).padStart(2, '0');
+    const pranchas = imagens.map((m, i) => `
+      <figure class="prancha">
+        <button type="button" data-i="${i}" aria-label="Ampliar imagem ${i + 1}">${imgTag(m, '(max-width: 900px) 100vw, 66vw')}</button>
+        ${imagens.length > 1 ? `<figcaption>${String(i + 1).padStart(2, '0')} / ${total}</figcaption>` : ''}
+      </figure>`).join('');
 
     const ficha = [
       ['Ano', p.ano], ['Tipo', p.tipo], ['Cliente', p.cliente], ['Função', p.funcao],
@@ -205,33 +242,29 @@
     const ant = lista[(i - 1 + lista.length) % lista.length];
     const prox = lista[(i + 1) % lista.length];
     const navegacao = lista.length > 1 ? `
-      <nav class="proximo" aria-label="Outros projetos">
-        <a href="#/${cat.slug}/${ant.slug}"><span class="rotulo">Anterior</span><span class="titulo">${esc(ant.titulo)}</span></a>
-        <a class="depois" href="#/${cat.slug}/${prox.slug}"><span class="rotulo">Próximo</span><span class="titulo">${esc(prox.titulo)}</span></a>
+      <nav class="proj-nav" aria-label="Outros projetos">
+        <a href="#/${cat.slug}/${ant.slug}">anterior</a>
+        <a href="#/${cat.slug}/${prox.slug}">próximo: ${esc(prox.titulo)}</a>
       </nav>` : '';
 
     main.innerHTML = `
-      <article class="pagina" style="--cor:${cat.cor}">
-        <a class="voltar" href="#/${cat.slug}"><span class="amostra"></span>Voltar para ${esc(cat.titulo)}</a>
-        <header class="proj-cabeca">
-          <div>
-            <h1 class="display">${esc(p.titulo)}</h1>
-            ${p.descricao ? `<div class="descricao">${p.descricao}</div>` : ''}
-          </div>
-          <div>
-            ${ficha ? `<dl class="ficha">${ficha}</dl>` : ''}
-            ${p.links && p.links.length ? `<p class="links">${p.links.map((l) => `<a href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.texto)}</a>`).join('')}</p>` : ''}
-          </div>
-        </header>
+      <article class="pagina projeto">
+        <div class="proj-texto">
+          <a class="voltar" href="#/${cat.slug}">${esc(cat.titulo.toLowerCase())}</a>
+          <h1 class="largo">${esc(p.titulo)}</h1>
+          ${ficha ? `<dl class="ficha">${ficha}</dl>` : ''}
+          ${p.descricao ? `<div class="descricao">${p.descricao}</div>` : ''}
+          ${p.links && p.links.length ? `<p class="links">${p.links.map((l) => `<a href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.texto)}</a>`).join('')}</p>` : ''}
+          ${navegacao}
+        </div>
         <div class="midias">
           ${horizontais}
           ${verticais.length ? `<div class="verticais">${verticais.map(playerHtml).join('')}</div>` : ''}
-          ${galeria}
+          ${pranchas}
         </div>
-        ${navegacao}
       </article>`;
 
-    main.querySelectorAll('.galeria button').forEach((b) => b.addEventListener('click', () => abrirLightbox(+b.dataset.i)));
+    main.querySelectorAll('.prancha button').forEach((b) => b.addEventListener('click', () => abrirLightbox(+b.dataset.i)));
   }
 
   /* ---------- contato ---------- */
@@ -241,7 +274,7 @@
     const redes = s.redes.map((r) => `<li><a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.nome)}</a><span>${esc(r.texto)}</span></li>`).join('');
     main.innerHTML = `
       <div class="pagina contato">
-        <h1 class="display">Contato</h1>
+        <h1 class="largo">contato</h1>
         ${s.email ? `<a class="email" href="mailto:${esc(s.email)}">${esc(s.email)}</a>` : ''}
         <div class="contato-grade">
           ${s.sobre ? `<section class="sobre"><h2>Sobre</h2>${s.sobre}</section>` : ''}
@@ -275,6 +308,7 @@
   lb.querySelector('.lb-ant').addEventListener('click', () => passo(-1));
   lb.querySelector('.lb-prox').addEventListener('click', () => passo(1));
   lb.addEventListener('click', (e) => { if (e.target === lb) lb.close(); });
+  lbImg.addEventListener('click', () => { if (galeriaAtual.length > 1) passo(1); else lb.close(); });
   lb.addEventListener('keydown', (e) => {
     if (e.key === 'ArrowLeft') passo(-1);
     if (e.key === 'ArrowRight') passo(1);
